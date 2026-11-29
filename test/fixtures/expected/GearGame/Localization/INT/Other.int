@@ -1,0 +1,5 @@
+[Localization]
+Message   = Hello
+Unicode   = café
+HashValue = `a#b;c`
+Spaced    = "  spaced  "

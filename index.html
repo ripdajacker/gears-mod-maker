@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Edit Unreal Engine 3 Coalesced INI files and export a COGBox-ready mod zip.">
+    <title>Coalesced Mod Maker</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="vendor/codemirror/lib/codemirror.min.css">
+    <link rel="stylesheet" href="vendor/codemirror/addon/dialog/dialog.css">
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<!-- Top bar ------------------------------------------------------------ -->
+<nav class="navbar app-navbar">
+    <div class="container-fluid gap-2">
+        <a class="navbar-brand d-flex align-items-center gap-2 me-0" href="#" id="brandLink">
+            <span class="brand-mark"><i class="bi bi-gear-wide-connected"></i></span>
+            <span class="d-flex flex-column lh-1">
+                <span class="brand-title">Coalesced Mod Maker</span>
+                <span class="brand-sub d-none d-md-block">UE3 INI editor &middot; COGBox package</span>
+            </span>
+        </a>
+
+        <div class="d-flex align-items-center gap-2 ms-auto">
+            <span class="save-state" id="saveState" data-state="ready">
+                <span class="save-dot"></span><span id="saveText">Ready</span>
+            </span>
+
+            <button class="btn btn-sm btn-outline-secondary d-none d-sm-inline-flex" id="btnSettings" type="button">
+                <i class="bi bi-sliders2"></i><span class="ms-1">Mod settings</span>
+            </button>
+
+            <div class="dropdown">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" id="btnImport" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-box-arrow-in-down"></i><span class="ms-1 d-none d-sm-inline">Import</span>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><button class="dropdown-item" type="button" id="menuImportBin"><i class="bi bi-binary me-2"></i>Coalesced .bin&hellip;</button></li>
+                    <li><button class="dropdown-item" type="button" id="menuImportIni"><i class="bi bi-file-earmark-code me-2"></i>INI / INT files&hellip;</button></li>
+                    <li><button class="dropdown-item" type="button" id="menuImportFolder"><i class="bi bi-folder2-open me-2"></i>Folder&hellip;</button></li>
+                    <li><button class="dropdown-item" type="button" id="menuImportZip"><i class="bi bi-file-earmark-zip me-2"></i>COGBox mod .zip&hellip;</button></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><button class="dropdown-item" type="button" id="menuImportBaseline"><i class="bi bi-bezier2 me-2"></i>Set original baseline (.bin)&hellip;</button></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><button class="dropdown-item" type="button" id="menuNewProject"><i class="bi bi-file-earmark-plus me-2"></i>New project</button></li>
+                </ul>
+            </div>
+
+            <button class="btn btn-sm btn-accent" id="btnExport" type="button">
+                <i class="bi bi-file-earmark-zip"></i><span class="ms-1">Export .zip</span>
+            </button>
+        </div>
+    </div>
+</nav>
+
+<!-- Main shell --------------------------------------------------------- -->
+<div class="app-main">
+
+    <!-- File sidebar --------------------------------------------------- -->
+    <aside class="file-sidebar" id="fileSidebar">
+        <div class="project-card">
+            <div class="d-flex align-items-start justify-content-between gap-2">
+                <div class="min-w-0">
+                    <div class="eyebrow">Project</div>
+                    <div class="project-name text-truncate" id="projectName" title="Untitled mod">Untitled mod</div>
+                    <div class="project-meta" id="projectMeta">No files yet</div>
+                </div>
+                <button class="btn btn-sm btn-icon btn-outline-secondary" id="btnEditProject" type="button" title="Mod settings">
+                    <i class="bi bi-pencil"></i>
+                </button>
+            </div>
+            <div class="storage-line">
+                <div class="progress storage-bar" role="progressbar" aria-label="Local storage used" aria-valuemin="0" aria-valuemax="100" id="storageProgress">
+                    <div class="progress-bar" id="storageBar" style="width:0%"></div>
+                </div>
+                <div class="storage-label" id="storageLabel">Local storage &middot; not saved yet</div>
+            </div>
+        </div>
+
+        <div class="sidebar-tools">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input class="form-control" id="fileSearch" type="search" placeholder="Filter files" autocomplete="off" spellcheck="false">
+                <button class="btn btn-outline-secondary" type="button" id="btnClearSearch" title="Clear filter"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <button class="btn btn-sm btn-icon btn-outline-secondary" type="button" id="btnAddFile" title="New file">
+                <i class="bi bi-plus-lg"></i>
+            </button>
+        </div>
+
+        <div class="file-list" id="fileList" role="listbox" aria-label="Project files"></div>
+
+        <div class="sidebar-footer">
+            <button class="btn btn-sm btn-outline-secondary w-100" type="button" id="btnImportFolder">
+                <i class="bi bi-folder2-open me-1"></i> Import folder
+            </button>
+        </div>
+    </aside>
+
+    <!-- Editor --------------------------------------------------------- -->
+    <main class="editor-area">
+        <div class="editor-tabs" id="editorTabs" role="tablist"></div>
+
+        <div class="editor-toolbar">
+            <div class="file-path-wrap min-w-0">
+                <i class="bi bi-file-earmark-code file-path-icon"></i>
+                <span class="file-path text-truncate" id="editorPath">No file selected</span>
+            </div>
+            <div class="toolbar-actions">
+                <span class="editor-stats d-none d-md-inline" id="editorStats"></span>
+                <button class="btn btn-sm btn-icon btn-outline-secondary d-xl-none" type="button" id="btnInspector" title="Toggle inspector">
+                    <i class="bi bi-layout-sidebar-reverse"></i>
+                </button>
+                <button class="btn btn-sm btn-icon btn-outline-secondary" type="button" id="btnSearchProperties" title="Search properties (Ctrl+Shift+F)">
+                    <i class="bi bi-search"></i>
+                </button>
+                <button class="btn btn-sm btn-icon btn-outline-secondary" type="button" id="btnRenameFile" title="Rename file" disabled>
+                    <i class="bi bi-pencil"></i>
+                </button>
+                <button class="btn btn-sm btn-icon btn-outline-secondary" type="button" id="btnValidate" title="Validate file" disabled>
+                    <i class="bi bi-check2-circle"></i>
+                </button>
+                <button class="btn btn-sm btn-icon btn-outline-danger" type="button" id="btnDeleteFile" title="Delete file" disabled>
+                    <i class="bi bi-trash3"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="editor-body" id="editorBody">
+            <div class="editor-empty" id="editorEmpty">
+                <div class="empty-inner">
+                    <div class="empty-icon"><i class="bi bi-file-earmark-code"></i></div>
+                    <h2>Start with a Coalesced file</h2>
+                    <p class="text-secondary mb-4">
+                        Drop a <code>Coalesced_*.bin</code> here to unpack it, or import loose
+                        <code>.ini</code> / <code>.int</code> files. Everything stays in this browser.
+                    </p>
+                    <div class="d-flex flex-wrap justify-content-center gap-2">
+                        <button class="btn btn-accent" type="button" id="emptyImportBin">
+                            <i class="bi bi-binary me-1"></i> Import .bin
+                        </button>
+                        <button class="btn btn-outline-secondary" type="button" id="emptyAddFile">
+                            <i class="bi bi-plus-lg me-1"></i> New blank file
+                        </button>
+                    </div>
+                    <div class="empty-hint">
+                        <i class="bi bi-shield-lock me-1"></i> Files are compressed into localStorage and never uploaded.
+                    </div>
+                </div>
+            </div>
+
+            <div class="editor-wrap d-none" id="editorWrap">
+                <div id="editor" class="editor-host" aria-label="INI source editor"></div>
+            </div>
+        </div>
+
+        <div class="editor-status">
+            <span class="status-message text-truncate" id="statusMessage">Ready</span>
+            <span class="d-flex align-items-center gap-3 flex-shrink-0">
+                <span id="statusCursor">Ln 1, Col 1</span>
+                <span class="d-none d-sm-inline">UTF-8</span>
+                <span id="statusLines">0 lines</span>
+            </span>
+        </div>
+    </main>
+
+    <!-- Inspector ------------------------------------------------------ -->
+    <aside class="inspector" id="inspector">
+        <ul class="nav nav-tabs nav-fill inspector-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="outlineTab" data-bs-toggle="tab" data-bs-target="#outlinePane" type="button" role="tab">
+                    <i class="bi bi-list-nested me-1"></i>Outline
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="problemsTab" data-bs-toggle="tab" data-bs-target="#problemsPane" type="button" role="tab">
+                    <i class="bi bi-exclamation-octagon me-1"></i>Problems
+                    <span class="badge rounded-pill problem-badge" id="problemCount">0</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="searchTab" data-bs-toggle="tab" data-bs-target="#searchPane" type="button" role="tab">
+                    <i class="bi bi-search me-1"></i>Search
+                    <span class="badge rounded-pill search-badge" id="searchCount">0</span>
+                </button>
+            </li>
+        </ul>
+        <div class="tab-content inspector-content">
+            <div class="tab-pane fade show active h-100" id="outlinePane" role="tabpanel">
+                <div class="outline-list" id="outlineList"></div>
+            </div>
+            <div class="tab-pane fade h-100" id="problemsPane" role="tabpanel">
+                <div class="problem-list" id="problemList"></div>
+            </div>
+            <div class="tab-pane fade h-100" id="searchPane" role="tabpanel">
+                <div class="property-search-head">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <input class="form-control" id="propertySearch" type="search" placeholder="Search properties" autocomplete="off" spellcheck="false" aria-label="Search properties">
+                        <button class="btn btn-outline-secondary" type="button" id="btnClearPropertySearch" title="Clear search">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
+                    <div class="property-search-options">
+                        <select class="form-select form-select-sm" id="propertySearchScope" aria-label="Search scope">
+                            <option value="all">All</option>
+                            <option value="keys">Keys</option>
+                            <option value="values">Values</option>
+                        </select>
+                        <label class="form-check form-check-inline mb-0" title="Match case">
+                            <input class="form-check-input" type="checkbox" id="propertySearchCase">
+                            <span class="form-check-label">Aa</span>
+                        </label>
+                    </div>
+                    <div class="property-search-summary" id="propertySearchSummary">Search keys, values and sections.</div>
+                </div>
+                <div class="property-results" id="propertySearchResults"></div>
+            </div>
+        </div>
+        <div class="inspector-footer">
+            <div class="eyebrow">Container output</div>
+            <div class="container-row">
+                <span class="text-secondary">Mode</span>
+                <span class="text-end" id="inspectorMode">Packed Coalesced .bin</span>
+            </div>
+            <div class="container-row">
+                <span class="text-secondary">File</span>
+                <span class="text-end text-truncate" id="inspectorFile" title="Coalesced_INT.bin">Coalesced_INT.bin</span>
+            </div>
+            <div class="container-row">
+                <span class="text-secondary">Prefix</span>
+                <span class="text-end" id="inspectorPrefix">..\</span>
+            </div>
+            <div class="container-row">
+                <span class="text-secondary">Output size</span>
+                <span class="text-end" id="inspectorPackSize">&mdash;</span>
+            </div>
+        </div>
+    </aside>
+</div>
+
+<!-- Drag & drop overlay ------------------------------------------------ -->
+<div class="drop-overlay" id="dropOverlay">
+    <div class="drop-card">
+        <i class="bi bi-box-arrow-in-down"></i>
+        <div class="fw-semibold">Drop files to import</div>
+        <div class="text-secondary small">Coalesced .bin, .ini, .int, or a folder</div>
+    </div>
+</div>
+
+<!-- Mod settings / export modal --------------------------------------- -->
+<div class="modal fade" id="settingsModal" tabindex="-1" aria-labelledby="settingsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content">
+            <form id="settingsForm" novalidate>
+                <div class="modal-header">
+                    <div>
+                        <h1 class="modal-title fs-5" id="settingsModalLabel">Mod settings &amp; export</h1>
+                        <div class="text-secondary small">Written to <code>mod.ini</code> and used for the zip's folder name.</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label" for="metaName">Mod name <span class="text-danger">*</span></label>
+                            <input class="form-control" id="metaName" type="text" maxlength="120" placeholder="My Gears mod" required>
+                            <div class="invalid-feedback">Give the mod a name. COGBox matches updates by it.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="metaVersion">Version</label>
+                            <input class="form-control" id="metaVersion" type="text" maxlength="32" placeholder="1.0">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label" for="metaAuthor">Author</label>
+                            <input class="form-control" id="metaAuthor" type="text" maxlength="80" placeholder="Your name">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="metaGame">Game</label>
+                            <select class="form-select" id="metaGame">
+                                <option value="gears3">Gears of War 3</option>
+                                <option value="gears2">Gears of War 2</option>
+                                <option value="gears1">Gears of War 1</option>
+                                <option value="judgment">Judgment</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="metaSide">Multiplayer side</label>
+                            <select class="form-select" id="metaSide">
+                                <option value="everyone">Everyone</option>
+                                <option value="host">Host</option>
+                                <option value="client">Client</option>
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label" for="metaDescription">Description</label>
+                            <textarea class="form-control" id="metaDescription" rows="2" maxlength="600" placeholder="What does this mod change?"></textarea>
+                        </div>
+
+                        <div class="col-md-8">
+                            <label class="form-label" for="metaRequires">Requires</label>
+                            <input class="form-control" id="metaRequires" type="text" placeholder="Other Mod, Another Mod">
+                            <div class="form-text">Comma-separated mod names or folders that must be enabled too.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="metaApi">Mod API (optional)</label>
+                            <input class="form-control" id="metaApi" type="number" min="1" step="1" placeholder="1">
+                            <div class="form-text">Only for campaign mods.</div>
+                        </div>
+                    </div>
+
+                    <hr class="my-4">
+
+                    <div class="eyebrow mb-2">Coalesced output</div>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label d-block">Package the INI files as</label>
+                            <div class="btn-group w-100 export-mode" role="group" aria-label="Export mode">
+                                <input class="btn-check" type="radio" name="exportMode" id="modeFragments" value="fragments" checked>
+                                <label class="btn btn-outline-secondary" for="modeFragments">
+                                    <i class="bi bi-file-earmark-diff me-1"></i>
+                                    <span class="d-block fw-semibold">Changes only (recommended)</span>
+                                    <span class="small text-secondary">Just the modified keys; merged by COGBox</span>
+                                </label>
+                                <input class="btn-check" type="radio" name="exportMode" id="modeCoalesced" value="coalesced">
+                                <label class="btn btn-outline-secondary" for="modeCoalesced">
+                                    <i class="bi bi-box-seam me-1"></i>
+                                    <span class="d-block fw-semibold">Full Coalesced container</span>
+                                    <span class="small text-secondary">Advanced: includes every file, not just changes</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6" id="coalescedNameGroup">
+                            <label class="form-label" for="outputName">Container file name</label>
+                            <input class="form-control" id="outputName" type="text" value="Coalesced_INT.bin" spellcheck="false">
+                            <div class="form-text">Written under <code>GearGame/CookedXbox360/</code>.</div>
+                        </div>
+                        <div class="col-md-6" id="prefixGroup">
+                            <label class="form-label" for="outputPrefix">Container path prefix</label>
+                            <div class="input-group">
+                                <select class="form-select" id="prefixPreset">
+                                    <option value="..\">..\ (standard)</option>
+                                    <option value="..\..\">..\..\</option>
+                                    <option value="..\..\..\">..\..\..\</option>
+                                    <option value="custom">Custom&hellip;</option>
+                                </select>
+                                <input class="form-control" id="outputPrefix" type="text" value="..\" spellcheck="false" aria-label="Custom path prefix">
+                            </div>
+                            <div class="form-text">Kept from the imported container. Only change it if you know the original layout.</div>
+                        </div>
+                    </div>
+
+                    <div class="export-summary mt-4" id="exportSummary"></div>
+                </div>
+
+                <div class="modal-footer justify-content-between">
+                    <span class="text-secondary small" id="exportHint">The zip contains one mod folder with <code>mod.ini</code>.</span>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                        <button class="btn btn-outline-light" type="submit" value="save" id="btnSaveSettings">
+                            <i class="bi bi-check2 me-1"></i>Save settings
+                        </button>
+                        <button class="btn btn-accent" type="button" id="btnDownloadZip">
+                            <i class="bi bi-file-earmark-zip me-1"></i>Download .zip
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Add file modal ----------------------------------------------------- -->
+<div class="modal fade" id="addFileModal" tabindex="-1" aria-labelledby="addFileModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="addFileForm" novalidate>
+                <div class="modal-header">
+                    <h1 class="modal-title fs-5" id="addFileModalLabel">New INI file</h1>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="newFilePath">Path</label>
+                    <input class="form-control font-monospace" id="newFilePath" type="text" placeholder="GearGame/Config/GearAI.ini" required spellcheck="false">
+                    <div class="form-text">Relative to the game root. Must end in <code>.ini</code> or <code>.int</code>.</div>
+                    <div class="invalid-feedback" id="newFilePathError">Enter a unique path ending in .ini or .int.</div>
+
+                    <label class="form-label mt-3" for="newFileTemplate">Starting content</label>
+                    <select class="form-select" id="newFileTemplate">
+                        <option value="empty">Empty file</option>
+                        <option value="section">A blank section</option>
+                        <option value="sample">Sample settings</option>
+                    </select>
+                    <div class="form-text mt-2">You can also import existing files or drop a folder on the window.</div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-accent" type="submit"><i class="bi bi-plus-lg me-1"></i>Create file</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Rename modal ------------------------------------------------------- -->
+<div class="modal fade" id="renameModal" tabindex="-1" aria-labelledby="renameModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="renameForm" novalidate>
+                <div class="modal-header">
+                    <h1 class="modal-title fs-5" id="renameModalLabel">Rename file</h1>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="renameFilePath">Path</label>
+                    <input class="form-control font-monospace" id="renameFilePath" type="text" required spellcheck="false">
+                    <div class="form-text">Must end in <code>.ini</code> or <code>.int</code> and be unique.</div>
+                    <div class="invalid-feedback" id="renameFilePathError">Enter a unique path ending in .ini or .int.</div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-accent" type="submit"><i class="bi bi-check2 me-1"></i>Rename</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden file inputs -------------------------------------------------- -->
+<input type="file" id="binInput" accept=".bin" multiple hidden>
+<input type="file" id="iniInput" accept=".ini,.int" multiple hidden>
+<input type="file" id="zipInput" accept=".zip" hidden>
+<input type="file" id="baselineInput" accept=".bin" hidden>
+<input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+
+<!-- Toasts -------------------------------------------------------------- -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts" aria-live="polite" aria-atomic="true"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="lib/gowenc.js"></script>
+<script src="lib/ini.js"></script>
+<script src="lib/gow2.js"></script>
+<script src="vendor/codemirror/lib/codemirror.min.js"></script>
+<script src="vendor/codemirror/mode/properties/properties.min.js"></script>
+<script src="vendor/codemirror/addon/dialog/dialog.min.js"></script>
+<script src="vendor/codemirror/addon/search/searchcursor.min.js"></script>
+<script src="vendor/codemirror/addon/search/search.min.js"></script>
+<script src="vendor/codemirror/addon/edit/matchbrackets.min.js"></script>
+<script src="vendor/codemirror/addon/selection/active-line.min.js"></script>
+<script src="vendor/codemirror/addon/comment/comment.min.js"></script>
+<script src="assets/ini-mode.js"></script>
+<script src="assets/diff.js"></script>
+<script src="assets/zip.js"></script>
+<script src="assets/store.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
