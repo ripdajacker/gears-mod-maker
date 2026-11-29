@@ -112,6 +112,10 @@ you can export or delete files before closing the tab.
 ```text
 index.html              UI shell (Bootstrap 5 CDN, CodeMirror 5 vendored)
 assets/app.css          Layout, theme, editor and inspector styling
+assets/favicon.svg      Original crimson gear app mark
+assets/favicon.ico      Favicon fallback (16/32/48)
+assets/favicon-32.png   PNG favicon fallback
+assets/apple-touch-icon.png
 assets/app.js           Editor, project state, import/export wiring
 assets/diff.js          Semantic INI diff for COGBox config fragments
 assets/ini-mode.js      CodeMirror INI mode (properties wrapper)
