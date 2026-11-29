@@ -243,6 +243,9 @@ The test suite compares against output produced by the Go implementation:
 
 A few edge cases are handled more safely than the original:
 
+- `"""` multiline values are accepted when the opening delimiter is alone on
+  the key line as well as when the first line of text follows it on the same
+  line.
 - Values ending in a backslash are quoted. The Go writer emits them raw, which
   makes the next pack treat the next line as a continuation and corrupt the
   file.

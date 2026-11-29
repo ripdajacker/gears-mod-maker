@@ -217,6 +217,12 @@ test('case-only changes are not exported', () => {
     );
 });
 
+test('unchanged triple-quoted multiline values are ignored', () => {
+    const original = '[S]\nText = """\nline one\nline two\n"""\nA=1\n';
+    const current = '[S]\nText = """\nline one\nline two\n"""\nA=2\n';
+    assertDiff(original, current, ['[S]', 'A=2'], 'multiline unchanged');
+});
+
 test('comments and whitespace are not exported', () => {
     assertDiff(
         '[S]\n; comment\nA = 1\n',

@@ -222,6 +222,20 @@ test('duplicate keys become ordered shadow values', () => {
     assert.deepEqual(parsed.sections[0].keys[1].values, ['2']);
 });
 
+test('triple-quoted multiline values can open on their own line', () => {
+    const text = '[S]\nKey = """\nline one\nline two\n"""\n';
+    const parsed = ini.parse(text);
+
+    assert.equal(parsed.sections.length, 1);
+    assert.deepEqual(parsed.sections[0].keys[0].values, ['\nline one\nline two\n']);
+    assert.equal(ini.serialize(parsed), text);
+});
+
+test('triple-quoted multiline values can open on the key line', () => {
+    const parsed = ini.parse('[S]\nKey = """line one\nline two"""\n');
+    assert.deepEqual(parsed.sections[0].keys[0].values, ['line one\nline two']);
+});
+
 test('keys before any section land in DEFAULT and are skipped by pack', () => {
     const parsed = ini.parse('Loose = value\n[Real]\nKey = value\n');
     assert.equal(parsed.sections[0].name, 'DEFAULT');

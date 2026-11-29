@@ -823,7 +823,7 @@
     }
 
     function startsMultilineValue(value) {
-        if (value.length > 3 && value.slice(0, 3) === '"""') {
+        if (value.slice(0, 3) === '"""') {
             return value.indexOf('"""', 3) === -1;
         }
         if (value.charAt(0) === '"') {
