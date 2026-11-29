@@ -1,8 +1,8 @@
-# Coalesced Inifier - browser codec & mod maker
+# Gears of War Mod Maker
 
-A dependency-free port of the encoding/decoding part of coalesced-inifier to
-plain JavaScript, plus a static browser UI that edits a whole Coalesced
-container and exports a COGBox-ready mod zip.
+A browser INI editor and COGBox mod maker for Gears of War (Unreal Engine 3),
+built on a dependency-free JavaScript port of coalesced-inifier. It runs on any
+static host (including GitHub Pages) and has no build step.
 
 ## Mod maker UI
 
@@ -96,7 +96,8 @@ settings, and `Ctrl/Cmd+Shift+F` searches properties across every file.
 
 Everything is local. The project is serialised to JSON, gzipped with
 `CompressionStream`, base64-encoded, and stored under one `localStorage` key
-(`coalesced-mod-maker.v1`). Saves happen automatically after a short debounce;
+(`coalesced-mod-maker.v1`, kept from before the rename so saved projects
+still load). Saves happen automatically after a short debounce;
 changing files only rewrites that one key, and the storage meter in the
 sidebar shows the compressed size against a conservative 5 MB budget. The
 snapshot stores both the current and original text so the diff survives a

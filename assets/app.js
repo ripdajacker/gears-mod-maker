@@ -1,5 +1,5 @@
 /*
- * Coalesced Mod Maker - UI controller.
+ * Gears of War Mod Maker - UI controller.
  *
  * The project is a list of INI/INT files plus mod metadata. Files are packed
  * with lib/gow2.js and written into a COGBox-style zip:
@@ -2314,7 +2314,7 @@
         }
 
         var text = blocks.length
-            ? '; Coalesced Mod Maker - changes only\n\n' + blocks.join('\n\n') + '\n'
+            ? '; Gears of War Mod Maker - changes only\n\n' + blocks.join('\n\n') + '\n'
             : '';
         var lineCount = text ? text.split('\n').length : 0;
         var byteLength = text ? new TextEncoder().encode(text).length : 0;

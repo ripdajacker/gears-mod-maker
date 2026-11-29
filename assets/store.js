@@ -11,6 +11,7 @@
 
     var App = (global.CoalescedApp = global.CoalescedApp || {});
 
+    // Kept from before the rename so existing saved projects still load.
     var KEY = 'coalesced-mod-maker.v1';
     var KEY_PREFIX = 'coalesced-mod-maker.';
     var utf8Encoder = new TextEncoder();
