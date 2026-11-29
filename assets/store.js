@@ -11,9 +11,12 @@
 
     var App = (global.CoalescedApp = global.CoalescedApp || {});
 
-    // Kept from before the rename so existing saved projects still load.
-    var KEY = 'coalesced-mod-maker.v1';
-    var KEY_PREFIX = 'coalesced-mod-maker.';
+    // The key was renamed with the app. Projects saved under the old key are
+    // migrated on load and removed after a successful save.
+    var KEY = 'gears-of-war-mod-maker.v1';
+    var KEY_PREFIX = 'gears-of-war-mod-maker.';
+    var LEGACY_KEY = 'coalesced-mod-maker.v1';
+    var LEGACY_KEY_PREFIX = 'coalesced-mod-maker.';
     var utf8Encoder = new TextEncoder();
     var utf8Decoder = new TextDecoder('utf-8');
 
@@ -88,6 +91,12 @@
             throw error;
         }
 
+        try {
+            global.localStorage.removeItem(LEGACY_KEY);
+        } catch (error) {
+            // The new copy is already saved; the stale legacy key is harmless.
+        }
+
         return {
             storedChars: serialized.length,
             rawChars: json.length,
@@ -99,8 +108,13 @@
 
     async function load() {
         var serialized;
+        var fromLegacy = false;
         try {
             serialized = global.localStorage.getItem(KEY);
+            if (!serialized) {
+                serialized = global.localStorage.getItem(LEGACY_KEY);
+                fromLegacy = !!serialized;
+            }
         } catch (error) {
             return null;
         }
@@ -126,11 +140,31 @@
             json = payload.d;
         }
 
-        return JSON.parse(json);
+        var project = JSON.parse(json);
+
+        // Migrate the old key only after the payload was read successfully.
+        // If writing the new key fails, keep the old copy so nothing is lost.
+        try {
+            if (fromLegacy) {
+                global.localStorage.setItem(KEY, serialized);
+                global.localStorage.removeItem(LEGACY_KEY);
+            } else {
+                global.localStorage.removeItem(LEGACY_KEY);
+            }
+        } catch (error) {
+            // Keep the legacy copy if migration could not be written.
+        }
+
+        return project;
     }
 
     function clear() {
-        global.localStorage.removeItem(KEY);
+        try {
+            global.localStorage.removeItem(KEY);
+            global.localStorage.removeItem(LEGACY_KEY);
+        } catch (error) {
+            // Nothing else to clear.
+        }
     }
 
     function usage() {
@@ -138,7 +172,7 @@
         try {
             for (var i = 0; i < global.localStorage.length; i++) {
                 var name = global.localStorage.key(i);
-                if (name && name.indexOf(KEY_PREFIX) === 0) {
+                if (name && (name.indexOf(KEY_PREFIX) === 0 || name.indexOf(LEGACY_KEY_PREFIX) === 0)) {
                     chars += (global.localStorage.getItem(name) || '').length + name.length;
                 }
             }
@@ -150,6 +184,7 @@
 
     App.store = {
         KEY: KEY,
+        LEGACY_KEY: LEGACY_KEY,
         save: save,
         load: load,
         clear: clear,

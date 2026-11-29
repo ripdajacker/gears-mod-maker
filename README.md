@@ -96,8 +96,9 @@ settings, and `Ctrl/Cmd+Shift+F` searches properties across every file.
 
 Everything is local. The project is serialised to JSON, gzipped with
 `CompressionStream`, base64-encoded, and stored under one `localStorage` key
-(`coalesced-mod-maker.v1`, kept from before the rename so saved projects
-still load). Saves happen automatically after a short debounce;
+(`gears-of-war-mod-maker.v1`). Projects saved under the old
+`coalesced-mod-maker.v1` key are migrated automatically on load. Saves happen
+automatically after a short debounce;
 changing files only rewrites that one key, and the storage meter in the
 sidebar shows the compressed size against a conservative 5 MB budget. The
 snapshot stores both the current and original text so the diff survives a

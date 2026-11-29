@@ -120,6 +120,29 @@ await test('compressed project storage round trips', async () => {
     assert.equal(await store.load(), null);
 });
 
+await test('legacy project storage migrates to the new key', async () => {
+    const snapshot = {
+        v: 1,
+        m: { name: 'Legacy Test', version: '1.0' },
+        f: [['GearGame/Config/A.ini', '[Section]\nKey = value\n']]
+    };
+
+    await store.save(snapshot);
+    const serialized = memory.get(store.KEY);
+    assert.ok(serialized);
+
+    memory.set(store.LEGACY_KEY, serialized);
+    memory.delete(store.KEY);
+
+    const loaded = await store.load();
+    assert.deepEqual(loaded, snapshot);
+    assert.ok(memory.has(store.KEY), 'new key should exist after migration');
+    assert.ok(!memory.has(store.LEGACY_KEY), 'legacy key should be removed after migration');
+
+    store.clear();
+    assert.equal(await store.load(), null);
+});
+
 await test('fixture bin survives unpack -> zip -> read -> pack', async () => {
     const fixture = new Uint8Array(fs.readFileSync(path.join(testDir, 'fixtures', 'fixture.bin')));
     const unpacked = gow2.unpack(fixture);
