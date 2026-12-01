@@ -42,7 +42,12 @@ What it does:
 
 - The **Full Coalesced container** mode is still available as an advanced
   fallback. It writes the packed container under `GearGame/CookedXbox360/` and
-  includes every file, changed or not.
+  includes every file, changed or not. The zip also carries
+  `GearGame/Xbox360TOC.txt` with the packed container's entry (size + MD5)
+  rewritten, because the games' start-up check compares both. Import your
+  game's own `Xbox360TOC.txt` first (**Import → Set original TOC**) and the
+  export updates that complete table; without it the zip holds the single
+  Coalesced line to merge by hand.
 
 The **Mod settings** dialog fills in `mod.ini` (Name, Version, Author,
 Description, Game, Side, Requires, Api) and chooses the container file name,
@@ -92,6 +97,34 @@ Editor shortcuts: `Ctrl/Cmd+F` finds in the current file, `Ctrl/Cmd+/`
 toggles `;` comments, `Ctrl/Cmd+S` saves locally, `Ctrl/Cmd+E` opens mod
 settings, and `Ctrl/Cmd+Shift+F` searches properties across every file.
 
+### Full container export and the Xbox 360 table of contents
+
+The games verify cooked files at start-up against `Xbox360TOC.txt`, a table in
+the game's top folder (for example `GearGame\Xbox360TOC.txt`) whose lines hold
+a size, an uncompressed size, an optional sector (Gears 1 and 2), the file
+path, and an MD5. A replaced `Coalesced_*.bin` needs its line updated with the
+new size and hash, or the game reports a corrupt disc.
+
+Full container exports handle this automatically:
+
+- The packed container is hashed with MD5 (`lib/md5.js`), and the zip gains
+  `MyMod/GearGame/Xbox360TOC.txt`.
+- With **Import → Set original TOC** you load your game's real table; the
+  export then rewrites only the Coalesced entry (size and MD5, everything
+  else byte-for-byte) and ships the complete, ready-to-install file. COGBox
+  mod zips that contain a table pick it up on import.
+- Without an imported table the export cannot know the other entries, so the
+  file holds just the Coalesced line, e.g.:
+
+  ```text
+  1305998 0 ..\GearGame\CookedXbox360\Coalesced_INT.bin 3cab0a4f2237b00875ab02061bdd46a6
+  ```
+
+  Gears 1 and 2 get a sector field between the sizes (`1305998 0 0 …`).
+  Merge that line into your game's `Xbox360TOC.txt` by hand, or import the
+  table and re-export. COGBox ignores tables shipped inside mods and builds
+  its own, so the extra file is harmless there.
+
 ### Project storage
 
 Everything is local. The project is serialised to JSON, gzipped with
@@ -124,6 +157,8 @@ assets/store.js         Gzipped localStorage persistence
 lib/gowenc.js           Coalesced primitive codec
 lib/ini.js              INI parser/writer
 lib/gow2.js             Coalesced container pack/unpack
+lib/md5.js              MD5 (RFC 1321) for TOC hashing
+lib/toc.js              Xbox360TOC.txt entry rewrite/emit
 vendor/codemirror/      CodeMirror 5.65.18 and addons (MIT)
 test/ui-selftest.mjs    ZIP, storage and container round-trip tests
 test/diff-selftest.mjs  Changes-only diff and fragment merge tests
@@ -153,10 +188,11 @@ jsDelivr.
 Everything stays in memory: `unpack()` returns INI text files, `pack()` takes
 them back, and nothing touches the filesystem or the network.
 
-The CLI, HTTP server, templates, ZIP handling, filesystem walking and the MD5
-TOC reporting from the Go application are not part of the codec and are not
-included. In particular, if you need the `Xbox360TOC.txt` MD5 hash of a packed
-file, calculate it with any MD5 implementation after calling `pack()`.
+The CLI, HTTP server, templates, ZIP handling and filesystem walking from the
+Go application are not part of the codec and are not included. The MD5 TOC
+reporting it printed after packing is now covered in the browser instead:
+`lib/md5.js` and `lib/toc.js` hash a packed container and rewrite the
+`Xbox360TOC.txt` entry (see the API section below).
 
 ## Loading
 
@@ -167,6 +203,8 @@ global. Load them in this order:
 <script src="lib/gowenc.js"></script>
 <script src="lib/ini.js"></script>
 <script src="lib/gow2.js"></script>
+<script src="lib/md5.js"></script>
+<script src="lib/toc.js"></script>
 ```
 
 They work from `file://`, from a static host, or from any JavaScript runtime
@@ -233,6 +271,23 @@ const writer = new Coalesced.gowenc.ByteWriter();
 Coalesced.gowenc.writeUint32BE(writer, 3);
 Coalesced.gowenc.writeUtf16InvLen(writer, '..\\GearGame\\Config\\GearAI.ini');
 const out = writer.toUint8Array();
+```
+
+### MD5 and the Xbox 360 table of contents
+
+```js
+const hash = Coalesced.md5(packedBytes);
+// '3cab0a4f2237b00875ab02061bdd46a6' - lowercase hex, as the TOC holds it
+
+const { text, changed } = Coalesced.toc.updateEntry(tocText, 'Coalesced_INT.bin',
+    packedBytes.length, hash);
+// rewrites the size and MD5 of every entry whose path ends with
+// '\Coalesced_INT.bin'; other fields, lines and endings are kept
+
+const line = Coalesced.toc.entryLine('..\\GearGame\\CookedXbox360\\Coalesced_INT.bin',
+    packedBytes.length, hash, false);
+// '1305998 0 ..\\GearGame\\... 3cab0a...' - pass true for the sector field
+// that Gears 1 and 2 carry between the sizes and the path
 ```
 
 ## Compatibility

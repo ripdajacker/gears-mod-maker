@@ -6,6 +6,7 @@
  *
  *   MyMod/mod.ini
  *   MyMod/GearGame/CookedXbox360/Coalesced_INT.bin
+ *   MyMod/GearGame/Xbox360TOC.txt        (the packed bin's size + MD5 entry)
  *
  * The whole project is auto-saved to localStorage (gzip + base64).
  */
@@ -17,6 +18,7 @@
 
     var STORAGE_BUDGET = 5000000; // conservative localStorage character budget
     var INI_EXTENSION = /\.(ini|int)$/i;
+    var COALESCED_DIR = 'GearGame/CookedXbox360/';
     var nextFileId = 1;
 
     var state = {
@@ -27,6 +29,7 @@
         prefix: '..\\',
         coalescedName: 'Coalesced_INT.bin',
         exportMode: 'fragments',
+        tocOriginal: null,
         search: '',
         fileInfo: new Map(),
         revision: 0,
@@ -1330,6 +1333,7 @@
             p: state.prefix,
             c: state.coalescedName,
             e: state.exportMode,
+            t: state.tocOriginal || null,
             s: file ? file.path : null,
             o: openPaths,
             f: state.files.map(function (entry) {
@@ -1441,6 +1445,7 @@
         };
         state.prefix = typeof snapshot.p === 'string' ? snapshot.p : '..\\';
         state.coalescedName = typeof snapshot.c === 'string' && snapshot.c ? snapshot.c : 'Coalesced_INT.bin';
+        state.tocOriginal = typeof snapshot.t === 'string' && snapshot.t ? snapshot.t : null;
         state.exportMode = 'fragments';
 
         var selected = null;
@@ -1493,6 +1498,7 @@
         state.prefix = '..\\';
         state.coalescedName = 'Coalesced_INT.bin';
         state.exportMode = 'fragments';
+        state.tocOriginal = null;
         state.search = '';
         state.fileInfo.clear();
         searchIndex.clear();
@@ -1889,6 +1895,53 @@
         }
     }
 
+    /*
+     * Validate loose TOC text: a table of contents is a list of entries of
+     * the form "<size> <uncompressed size> [sector] <path> <md5>".
+     */
+    function countTocEntries(text) {
+        var lines = Coalesced.toc.splitLines(text);
+        var entries = 0;
+        for (var i = 0; i < lines.length; i++) {
+            var tokens = lines[i].replace(/\r?\n$/, '').split(/\s+/).filter(function (token) {
+                return token.length > 0;
+            });
+            if (tokens.length >= 4 && /^[0-9]+$/.test(tokens[0]) &&
+                tokens.slice(1, -1).some(function (token) {
+                    return token.indexOf('\\') !== -1 || token.indexOf('/') !== -1;
+                })) {
+                entries++;
+            }
+        }
+        return entries;
+    }
+
+    function setTocOriginal(text, sourceName) {
+        var entries = countTocEntries(text);
+        if (entries === 0) {
+            throw new Error(sourceName + ' does not look like an Xbox360TOC.txt (no "size ... path md5" lines).');
+        }
+
+        state.tocOriginal = text;
+        state.revision++;
+        updateExportSummary();
+        scheduleSave();
+
+        toast('Original TOC set from ' + sourceName + ' (' + entries + ' entr' +
+            (entries === 1 ? 'y' : 'ies') + '). Full container exports will include it updated.', 'success', 7000);
+    }
+
+    async function importTocFiles(files) {
+        for (var i = 0; i < files.length; i++) {
+            var file = files[i];
+            try {
+                await setTocOriginal(await readTextFile(file), file.name);
+            } catch (error) {
+                toast(error.message || ('Could not read ' + file.name + '.'), 'error', 8000);
+            }
+        }
+    }
+
     async function importTextFiles(items) {
         var entries = [];
         var skipped = 0;
@@ -2004,6 +2057,17 @@
             }
         }
 
+        // A mod zip that replaces a container may carry its game's table of
+        // contents; keep it as the original so exports can update it.
+        var tocEntry = null;
+        for (var t = 0; t < entries.length; t++) {
+            var entryName = entries[t].name;
+            if (/(^|\/)[^/]*toc[^/]*\.txt$/i.test(entryName) &&
+                (!tocEntry || entryName.split('/').length < tocEntry.name.split('/').length)) {
+                tocEntry = entries[t];
+            }
+        }
+
         var imported = 0;
 
         if (bin) {
@@ -2028,6 +2092,14 @@
 
         if (modIni) {
             applyMetaFromModIni(decodeTextBytes(modIni.data));
+        }
+
+        if (tocEntry) {
+            try {
+                setTocOriginal(decodeTextBytes(tocEntry.data), baseName(tocEntry.name));
+            } catch (error) {
+                toast(error.message, 'warning', 6000);
+            }
         }
 
         if (imported === 0 && !modIni) {
@@ -2367,7 +2439,7 @@
         var archive = folder + '-' + safeFilePart(version) + '.zip';
         var output = mode === 'fragments'
             ? folder + '/config/changes.ini'
-            : folder + '/GearGame/CookedXbox360/' + (el.outputName.value.trim() || 'Coalesced_INT.bin');
+            : folder + '/' + COALESCED_DIR + (el.outputName.value.trim() || 'Coalesced_INT.bin');
 
         var rows = '';
         rows += '<div class="summary-row"><span>Files</span><span>' + state.files.length + '</span></div>';
@@ -2428,6 +2500,17 @@
                     ' be created by COGBox under its default config folder.</div>';
             }
         } else {
+            rows += '<div class="summary-row"><span>Xbox360TOC.txt</span><span>' +
+                (state.tocOriginal
+                    ? 'your TOC, Coalesced entry updated'
+                    : 'Coalesced entry only (no original TOC set)') + '</span></div>';
+
+            if (!state.tocOriginal) {
+                rows += '<div class="summary-warning"><i class="bi bi-info-circle me-1"></i>' +
+                    'The zip will contain only this mod\u2019s TOC entry. Use <strong>Import &rarr; Set original TOC</strong> ' +
+                    'to export the game\u2019s complete table with the entry updated.</div>';
+            }
+
             rows += '<div class="summary-warning"><i class="bi bi-exclamation-triangle me-1"></i>' +
                 'Full container mode includes every file, not just the changes. Use it only when the ' +
                 'diff cannot represent something.</div>';
@@ -2447,7 +2530,16 @@
         el.exportSummary.innerHTML = rows;
         el.exportHint.innerHTML = mode === 'fragments'
             ? 'The zip contains one mod folder with <code>mod.ini</code> and <code>config/changes.ini</code> (only changed keys).'
-            : 'The zip contains one mod folder with <code>mod.ini</code> and the packed container (all files).';
+            : 'The zip contains one mod folder with <code>mod.ini</code>, the packed container, and its <code>Xbox360TOC.txt</code> entry.';
+    }
+
+    /*
+     * Which TOC line layout the selected game uses. Gears 3 and Judgment
+     * list "<size> <uncompressed size> <path> <md5>"; the 2006-era games
+     * (Gears 1 and 2) carry a sector field between the sizes and the path.
+     */
+    function tocHasSectorField() {
+        return state.meta.game === 'gears1' || state.meta.game === 'gears2';
     }
 
     function safeFilePart(value) {
@@ -2588,10 +2680,44 @@
 
                 var packed = Coalesced.gow2.pack(packEntries, state.prefix);
                 state.lastPackSize = packed.length;
+
+                // The games' start-up check compares every file's size and
+                // MD5 against the Xbox360TOC.txt table, so the mod ships the
+                // table with the packed container's entry rewritten.
+                var packedMd5 = Coalesced.md5(packed);
+                var tocGamePath = (state.prefix || '') + COALESCED_DIR.replace(/\//g, '\\') + state.coalescedName;
+                var tocText;
+                var tocUpdated = false;
+
+                if (state.tocOriginal) {
+                    var updatedToc = Coalesced.toc.updateEntry(
+                        state.tocOriginal, state.coalescedName, packed.length, packedMd5
+                    );
+                    tocUpdated = updatedToc.changed > 0;
+                    tocText = updatedToc.text;
+                    if (!tocUpdated) {
+                        // The table has no line for this container name; add one.
+                        if (!/(\r\n|\n|\r)$/.test(tocText)) {
+                            tocText += '\r\n';
+                        }
+                        tocText += Coalesced.toc.entryLine(
+                            tocGamePath, packed.length, packedMd5, tocHasSectorField()
+                        ) + '\r\n';
+                    }
+                } else {
+                    tocText = Coalesced.toc.entryLine(
+                        tocGamePath, packed.length, packedMd5, tocHasSectorField()
+                    ) + '\r\n';
+                }
+
                 updateInspector();
                 entries.push({
-                    name: folder + '/GearGame/CookedXbox360/' + state.coalescedName,
+                    name: folder + '/' + COALESCED_DIR + state.coalescedName,
                     data: packed
+                });
+                entries.push({
+                    name: folder + '/GearGame/Xbox360TOC.txt',
+                    data: tocText
                 });
             }
 
@@ -2601,7 +2727,13 @@
             state.revision++;
             await saveNow();
 
-            toast('Exported ' + zipName + ' (' + formatBytes(zipBytes.length) + ').', 'success', 6000);
+            var toastText = 'Exported ' + zipName + ' (' + formatBytes(zipBytes.length) + ')';
+            if (state.exportMode === 'coalesced') {
+                toastText += state.tocOriginal
+                    ? (tocUpdated ? ' \u00b7 Xbox360TOC.txt updated.' : ' \u00b7 Xbox360TOC.txt: entry appended.')
+                    : ' \u00b7 Xbox360TOC.txt entry only (no original TOC set).';
+            }
+            toast(toastText, 'success', 7000);
             bootstrapModal('settingsModal').hide();
         } catch (error) {
             toast(error.message || 'Could not build the zip.', 'error', 9000);
@@ -2907,6 +3039,7 @@
         el.folderInput = byId('folderInput');
         el.zipInput = byId('zipInput');
         el.baselineInput = byId('baselineInput');
+        el.tocInput = byId('tocInput');
         el.addFileForm = byId('addFileForm');
         el.newFilePath = byId('newFilePath');
         el.newFileTemplate = byId('newFileTemplate');
@@ -2955,6 +3088,7 @@
         byId('menuImportFolder').addEventListener('click', function () { el.folderInput.click(); });
         byId('menuImportZip').addEventListener('click', function () { el.zipInput.click(); });
         byId('menuImportBaseline').addEventListener('click', function () { el.baselineInput.click(); });
+        byId('menuImportToc').addEventListener('click', function () { el.tocInput.click(); });
         byId('menuNewProject').addEventListener('click', startNewProject);
 
         el.binInput.addEventListener('change', function () {
@@ -2993,6 +3127,11 @@
         el.baselineInput.addEventListener('change', function () {
             importBaselineFiles(Array.prototype.slice.call(el.baselineInput.files));
             el.baselineInput.value = '';
+        });
+
+        el.tocInput.addEventListener('change', function () {
+            importTocFiles(Array.prototype.slice.call(el.tocInput.files));
+            el.tocInput.value = '';
         });
 
         el.fileSearch.addEventListener('input', function () {

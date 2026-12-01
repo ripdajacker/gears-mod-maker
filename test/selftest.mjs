@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -16,12 +17,12 @@ const libraryRoot = path.resolve(testDir, '..');
 const repoRoot = path.resolve(libraryRoot, '..');
 const fixtureRoot = path.join(testDir, 'fixtures');
 
-for (const file of ['lib/gowenc.js', 'lib/ini.js', 'lib/gow2.js']) {
+for (const file of ['lib/gowenc.js', 'lib/ini.js', 'lib/gow2.js', 'lib/md5.js', 'lib/toc.js']) {
     const fullPath = path.join(libraryRoot, file);
     vm.runInThisContext(fs.readFileSync(fullPath, 'utf8'), { filename: fullPath });
 }
 
-const { gowenc, ini, gow2 } = globalThis.Coalesced;
+const { gowenc, ini, gow2, md5, toc } = globalThis.Coalesced;
 
 let passed = 0;
 
@@ -405,6 +406,121 @@ test('unsafe paths are rejected', () => {
         () => gow2.pack([{ path: 'C:\\evil.ini', ini: '[S]\nK=v\n' }], '..\\'),
         /Unsafe absolute path/
     );
+});
+
+test('toc.updateEntry rewrites size and MD5 of a Gears 3 style line', () => {
+    const original =
+        '2671818 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin e227ee0a5b7f2ab7ab8b0b0d5db8f01a\r\n' +
+        '100 0 ..\\GearGame\\CookedXbox360\\Other.xxx 00000000000000000000000000000000\r\n';
+
+    const result = toc.updateEntry(original, 'Coalesced_INT.bin', 1305998, '3CAB0A4F2237B00875AB02061BDD46A6');
+    assert.equal(result.changed, 1);
+    assert.equal(
+        result.text,
+        '1305998 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin 3cab0a4f2237b00875ab02061bdd46a6\r\n' +
+        '100 0 ..\\GearGame\\CookedXbox360\\Other.xxx 00000000000000000000000000000000\r\n'
+    );
+});
+
+test('toc.updateEntry keeps the sector field of Gears 1/2 style lines', () => {
+    const original =
+        '474110 0 1727648 ..\\WarGame\\Config\\Xenon\\Cooked\\Coalesced.ini dcea2fa62810a22988798c77846bc2da\r\n';
+
+    const result = toc.updateEntry(original, 'coalesced.ini', 474200, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+    assert.equal(result.changed, 1);
+    assert.equal(
+        result.text,
+        '474200 0 1727648 ..\\WarGame\\Config\\Xenon\\Cooked\\Coalesced.ini aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n'
+    );
+});
+
+test('toc.updateEntry leaves other lines and endings untouched', () => {
+    const original =
+        '1 0 ..\\GearGame\\A.xxx 11111111111111111111111111111111\r\n' +
+        '\r\n' +
+        '2 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin 22222222222222222222222222222222\r\n' +
+        'trailing line without newline';
+
+    const result = toc.updateEntry(original, 'Coalesced_INT.bin', 9, '33333333333333333333333333333333');
+    assert.equal(result.changed, 1);
+    assert.ok(result.text.startsWith('1 0 ..\\GearGame\\A.xxx 11111111111111111111111111111111\r\n\r\n'));
+    assert.ok(result.text.endsWith('trailing line without newline'));
+    assert.ok(result.text.includes('9 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin 33333333333333333333333333333333\r\n'));
+});
+
+test('toc.updateEntry reports zero changes for an absent file', () => {
+    const original = '1 0 ..\\GearGame\\A.xxx 11111111111111111111111111111111\r\n';
+    const result = toc.updateEntry(original, 'Coalesced_INT.bin', 9, '33333333333333333333333333333333');
+    assert.equal(result.changed, 0);
+    assert.equal(result.text, original);
+});
+
+test('toc.updateEntry validates its arguments', () => {
+    assert.throws(() => toc.updateEntry('x', '', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), /file name/);
+    assert.throws(() => toc.updateEntry('x', 'A.bin', 1, 'nothex'), /MD5/);
+});
+
+test('toc.entryLine builds 4-field and 5-field lines', () => {
+    assert.equal(
+        toc.entryLine('..\\GearGame\\CookedXbox360\\Coalesced_INT.bin', 1305998, '3CAB0A4F2237B00875AB02061BDD46A6', false),
+        '1305998 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin 3cab0a4f2237b00875ab02061bdd46a6'
+    );
+    assert.equal(
+        toc.entryLine('..\\GearGame\\CookedXbox360\\Coalesced_INT.bin', 1305998, '3CAB0A4F2237B00875AB02061BDD46A6', true),
+        '1305998 0 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin 3cab0a4f2237b00875ab02061bdd46a6'
+    );
+    assert.throws(() => toc.entryLine('', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', false), /path/);
+});
+
+test('a packed container round-trips with its TOC entry updated', () => {
+    // Pack the fixture the way the exporter does, then make sure the TOC
+    // update receives the exact bytes that would ship in the zip.
+    const packed = gow2.pack(readEntries(path.join(fixtureRoot, 'input')), '..\\');
+    const hash = md5(packed);
+    assert.match(hash, /^[0-9a-f]{32}$/);
+
+    // Packing is deterministic, so the TOC hash always describes the same
+    // bytes the zip carries.
+    assert.equal(md5(gow2.pack(readEntries(path.join(fixtureRoot, 'input')), '..\\')), hash);
+
+    const gameToc =
+        '2671818 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin e227ee0a5b7f2ab7ab8b0b0d5db8f01a\r\n';
+    const result = toc.updateEntry(gameToc, 'Coalesced_INT.bin', packed.length, hash);
+    assert.equal(result.changed, 1);
+    assert.ok(result.text.startsWith(packed.length + ' 0 ..\\GearGame\\CookedXbox360\\Coalesced_INT.bin ' + hash));
+});
+
+const MD5_VECTORS = [
+    ['', 'd41d8cd98f00b204e9800998ecf8427e'],
+    ['a', '0cc175b9c0f1b6a831c399e269772661'],
+    ['abc', '900150983cd24fb0d6963f7d28e17f72'],
+    ['message digest', 'f96b697d7cb7938d525a2f31aaf161d0'],
+    ['abcdefghijklmnopqrstuvwxyz', 'c3fcd3d76192e4007dfb496cca67e13b'],
+    ['ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', 'd174ab98d277d9f5a5611c2c9f419d9f'],
+    ['1234567890'.repeat(8), '57edf4a22be3c955ac49da2e2107b67a']
+];
+
+test('md5 matches the RFC 1321 test vectors', () => {
+    const encoder = new TextEncoder();
+    for (const [input, want] of MD5_VECTORS) {
+        assert.equal(md5(encoder.encode(input)), want, 'md5 of ' + JSON.stringify(input.slice(0, 16)));
+    }
+});
+
+test('md5 agrees with node:crypto on larger buffers', () => {
+    for (const size of [0, 1, 55, 56, 63, 64, 65, 4096, 100000]) {
+        const buffer = crypto.randomBytes(size);
+        assert.equal(
+            md5(buffer),
+            crypto.createHash('md5').update(buffer).digest('hex'),
+            'md5 of ' + size + ' random bytes'
+        );
+    }
+});
+
+test('md5 rejects nothing and accepts array-like input', () => {
+    // Plain arrays and ArrayBuffer-backed views are accepted too.
+    assert.equal(md5([104, 101, 108, 108, 111]), '5d41402abc4b2a76b9719d911017c592');
 });
 
 console.log('\nAll ' + passed + ' tests passed.');
