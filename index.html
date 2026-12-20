@@ -50,6 +50,7 @@
                     <li><button class="dropdown-item" type="button" id="menuImportZip"><i class="bi bi-file-earmark-zip me-2"></i>COGBox mod .zip&hellip;</button></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><button class="dropdown-item" type="button" id="menuImportBaseline"><i class="bi bi-bezier2 me-2"></i>Set original baseline (.bin)&hellip;</button></li>
+                    <li><button class="dropdown-item" type="button" id="menuImportToc"><i class="bi bi-card-list me-2"></i>Set original TOC (Xbox360TOC.txt)&hellip;</button></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><button class="dropdown-item" type="button" id="menuNewProject"><i class="bi bi-file-earmark-plus me-2"></i>New project</button></li>
                 </ul>
@@ -444,6 +445,7 @@
 <input type="file" id="iniInput" accept=".ini,.int" multiple hidden>
 <input type="file" id="zipInput" accept=".zip" hidden>
 <input type="file" id="baselineInput" accept=".bin" hidden>
+<input type="file" id="tocInput" accept=".txt" hidden>
 <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
 
 <!-- Toasts -------------------------------------------------------------- -->
@@ -453,6 +455,8 @@
 <script src="lib/gowenc.js"></script>
 <script src="lib/ini.js"></script>
 <script src="lib/gow2.js"></script>
+<script src="lib/md5.js"></script>
+<script src="lib/toc.js"></script>
 <script src="vendor/codemirror/lib/codemirror.min.js"></script>
 <script src="vendor/codemirror/mode/properties/properties.min.js"></script>
 <script src="vendor/codemirror/addon/dialog/dialog.min.js"></script>
